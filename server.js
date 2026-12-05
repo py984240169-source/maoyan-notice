@@ -1,64 +1,11 @@
 const express = require('express');
-const fs = require('fs');
 const path = require('path');
-const os = require('os');
+const db = require('./db');
 
 const app = express();
 app.use(express.json({ limit: '1mb' }));
 
 const PORT = parseInt(process.env.PORT, 10) || 8000;
-
-// ============ 持久化存储（多路径兜底 + 自动迁移） ============
-// 云函数环境 /tmp 是短命容器级存储，容器冷启动就会清空。
-// 启动时按优先级探测多个候选路径，选第一个可写的；并把旧 /tmp 里的文件迁移过去。
-let SETTINGS_PATH = '';
-let STORAGE_BACKEND = '';
-
-function probeWritableDir(dir) {
-  try {
-    if (!dir) return false;
-    fs.mkdirSync(dir, { recursive: true });
-    const probeFile = path.join(dir, '.write_test_' + Date.now() + '.tmp');
-    fs.writeFileSync(probeFile, 'ok', 'utf-8');
-    fs.unlinkSync(probeFile);
-    return true;
-  } catch (e) {
-    return false;
-  }
-}
-
-function determineStoragePath() {
-  const CANDIDATES = [
-    { dir: process.env.MAOYAN_DATA_DIR,            label: 'env:MAOYAN_DATA_DIR' },
-    { dir: '/data/maoyan',                          label: '/data/maoyan' },
-    { dir: '/persistent/maoyan',                    label: '/persistent/maoyan' },
-    { dir: '/var/task/data',                        label: '/var/task/data' },
-    { dir: path.join(process.cwd(), 'maoyan-data'), label: 'cwd/maoyan-data' },
-    { dir: path.join(os.homedir(), '.maoyan'),      label: 'home/.maoyan' },
-    { dir: path.join(process.env.TMPDIR || os.tmpdir(), 'maoyan-persistent'), label: 'tmp/maoyan-persistent' },
-    { dir: process.env.TMPDIR || os.tmpdir(),       label: 'tmp (fallback)' }
-  ];
-  for (const c of CANDIDATES) {
-    if (probeWritableDir(c.dir)) { STORAGE_BACKEND = c.label; return path.join(c.dir, 'maoyan-settings.json'); }
-  }
-  STORAGE_BACKEND = 'tmp-final-fallback';
-  return path.join(os.tmpdir(), 'maoyan-settings.json');
-}
-
-function migrateOldSettings() {
-  const oldPath = path.join(process.env.TMPDIR || os.tmpdir(), 'maoyan-settings.json');
-  if (oldPath !== SETTINGS_PATH && fs.existsSync(oldPath) && !fs.existsSync(SETTINGS_PATH)) {
-    try {
-      const content = fs.readFileSync(oldPath, 'utf-8');
-      fs.writeFileSync(SETTINGS_PATH, content, 'utf-8');
-      console.log('📦 已从旧路径迁移配置: ' + oldPath + ' → ' + SETTINGS_PATH);
-    } catch (e) { console.warn('⚠️ 迁移旧配置失败: ' + e.message); }
-  }
-}
-
-SETTINGS_PATH = determineStoragePath();
-migrateOldSettings();
-console.log('💾 配置持久化路径: ' + SETTINGS_PATH + ' (backend=' + STORAGE_BACKEND + ')');
 
 // ============ 默认配置 ============
 // profiles: 多个猫眼接口参数配置，每个配置可以是不同影院 / 不同 ci / 不同 mtgsig
@@ -80,12 +27,12 @@ const DEFAULT_SETTINGS = {
   activeProfileName: '默认万达1529',
   checkInterval: 120,
   maxPushCount: 3,
-  webhookUrl: '',
+  webhookUrl: 'https://qyapi.weixin.qq.com/cgi-bin/webhook/send?key=29723177-a1ae-4271-8ff6-795ce45e86ec',
   movies: []
 };
 
 // ============ 配置持久化 ============
-let settings = loadSettings();
+let settings;  // 在 start() 里从 DB 加载
 
 function normalizeRequestParams(raw) {
   const p = raw || {};
@@ -108,12 +55,10 @@ function normalizeProfiles(rawList) {
     .map(pf => ({ name: String(pf.name).trim(), requestParams: normalizeRequestParams(pf.requestParams) }));
 }
 
-function loadSettings() {
+async function loadSettings() {
   try {
-    if (fs.existsSync(SETTINGS_PATH)) {
-      const raw = fs.readFileSync(SETTINGS_PATH, 'utf-8');
-      const saved = JSON.parse(raw);
-
+    const saved = await db.getConfig();
+    if (saved) {
       // 迁移旧版本: 直接 requestParams 没有 profiles
       let profiles;
       let activeProfileName;
@@ -155,13 +100,9 @@ function loadSettings() {
   return JSON.parse(JSON.stringify(DEFAULT_SETTINGS));
 }
 
-function saveSettings() {
-  try {
-    fs.mkdirSync(path.dirname(SETTINGS_PATH), { recursive: true });
-    fs.writeFileSync(SETTINGS_PATH, JSON.stringify(settings, null, 2), 'utf-8');
-  } catch (e) {
-    console.error('保存配置失败:', e.message);
-  }
+async function saveSettings() {
+  const ok = await db.setConfig(settings);
+  if (!ok) console.error('保存配置失败');
 }
 
 // 当前激活 profile 的请求参数（所有猫眼 API 调用统一走这个）
@@ -194,8 +135,8 @@ let monitorState = {
   movieStatuses: []
 };
 const pushCounter = new Map();
-const pushHistory = [];
 const MAX_HISTORY = 50;
+let pushHistory = [];  // 在 start() 里从 DB 加载
 
 // ============ 请求猫眼接口 ============
 async function fetchMaoyanData() {
@@ -320,12 +261,15 @@ async function checkAndPush() {
           const newCount = pushedCount + 1;
           pushCounter.set(counterKey, newCount);
           monitorState.pushCount++;
-          pushHistory.unshift({
+          const historyItem = {
             time: new Date().toISOString(), movie: match?.movie?.nm || target.nm, mode,
             dt: match?.pl?.dt || target.dt, tm: match?.pl?.tm || target.tm,
             movieId: match?.pl?.id || target.id || '', pushNo: newCount, reason: status.pushReason, response: pushResult
-          });
+          };
+          pushHistory.unshift(historyItem);
           if (pushHistory.length > MAX_HISTORY) pushHistory.length = MAX_HISTORY;
+          // 同时写入持久化存储
+          await db.insertPushHistory([historyItem], MAX_HISTORY);
         } catch (pushErr) { status.pushError = pushErr.message; }
       }
       movieStatuses.push(status);
@@ -346,9 +290,6 @@ function startTimer() {
   console.log(`定时任务已启动: 每 ${settings.checkInterval} 秒检查一次，当前配置: ${settings.activeProfileName}`);
 }
 function stopTimer() { if (timerHandle) { clearInterval(timerHandle); timerHandle = null; } }
-
-checkAndPush();
-startTimer();
 
 // ============ 路由 ============
 app.use(express.static(path.join(__dirname, 'public')));
@@ -417,7 +358,7 @@ app.get('/api/profiles', (req, res) => {
   });
 });
 
-app.post('/api/profiles', (req, res) => {
+app.post('/api/profiles', async (req, res) => {
   const body = req.body || {};
   const newProfiles = normalizeProfiles(body.profiles);
   if (!newProfiles.length) {
@@ -432,24 +373,24 @@ app.post('/api/profiles', (req, res) => {
   if (typeof body.webhookUrl === 'string' && body.webhookUrl.trim()) {
     settings.webhookUrl = body.webhookUrl.trim();
   }
-  saveSettings();
+  await saveSettings();
   res.json({ ok: true, activeProfileName: settings.activeProfileName, profiles: settings.profiles });
 });
 
-app.post('/api/profiles/activate', (req, res) => {
+app.post('/api/profiles/activate', async (req, res) => {
   const name = String(req.body?.name || '').trim();
   if (!name) return res.status(400).json({ ok: false, error: 'name 必填' });
   if (!settings.profiles.find(p => p.name === name)) return res.status(404).json({ ok: false, error: '配置不存在' });
   settings.activeProfileName = name;
   browseCache = { data: null, time: 0 }; // 切配置后清缓存
-  saveSettings();
+  await saveSettings();
   res.json({ ok: true, activeProfileName: settings.activeProfileName });
 });
 
 // ============ 兼容旧 /api/settings（直接保存） ============
 app.get('/api/settings', (req, res) => res.json({ ...settings, requestParams: getActiveRequestParams() }));
 
-app.post('/api/settings', (req, res) => {
+app.post('/api/settings', async (req, res) => {
   const body = req.body || {};
   // 如果带 profiles 就整体保存 profiles
   if (body.profiles && Array.isArray(body.profiles)) {
@@ -484,15 +425,16 @@ app.post('/api/settings', (req, res) => {
     })).filter(m => m.nm || m.id);
     pushCounter.clear();
   }
-  saveSettings();
+  await saveSettings();
   res.json({ ok: true, activeProfileName: settings.activeProfileName });
 });
 
-app.post('/api/settings/reset', (req, res) => {
+app.post('/api/settings/reset', async (req, res) => {
   settings = JSON.parse(JSON.stringify(DEFAULT_SETTINGS));
   pushCounter.clear(); pushHistory.length = 0;
+  await db.clearPushHistory();
   monitorState.pushCount = 0; browseCache = { data: null, time: 0 };
-  saveSettings(); startTimer();
+  await saveSettings(); startTimer();
   res.json({ ok: true });
 });
 
@@ -516,7 +458,7 @@ app.get('/api/movies', async (req, res) => {
   }
 });
 
-app.post('/api/movies/add', (req, res) => {
+app.post('/api/movies/add', async (req, res) => {
   const body = req.body || {};
   const items = Array.isArray(body.items) ? body.items : [];
   let added = 0, skipped = 0;
@@ -532,25 +474,37 @@ app.post('/api/movies/add', (req, res) => {
     settings.movies.push({ id, nm, dt, tm, mode });
     added++;
   }
-  if (added > 0) saveSettings();
+  if (added > 0) await saveSettings();
   res.json({ ok: true, added, skipped, total: settings.movies.length });
 });
 
-app.post('/api/movies/remove', (req, res) => {
+app.post('/api/movies/remove', async (req, res) => {
   const body = req.body || {};
   const idx = typeof body.index === 'number' ? body.index : -1;
   if (idx >= 0 && idx < settings.movies.length) {
-    settings.movies.splice(idx, 1); saveSettings();
+    settings.movies.splice(idx, 1); await saveSettings();
     res.json({ ok: true, total: settings.movies.length });
   } else res.status(400).json({ ok: false, error: 'index 无效' });
 });
 
-app.get('/health', (req, res) => res.json({
-  ok: true,
-  activeProfileName: settings.activeProfileName,
-  storageBackend: STORAGE_BACKEND,
-  storagePath: SETTINGS_PATH,
-  uptime: process.uptime()
-}));
+app.get('/health', (req, res) => {
+  const storage = db.getStorageInfo();
+  res.json({
+    ok: true,
+    activeProfileName: settings.activeProfileName,
+    storageBackend: storage.backend,
+    storagePath: storage.path,
+    uptime: process.uptime()
+  });
+});
 
-app.listen(PORT, '0.0.0.0', () => console.log(`服务启动成功，端口: ${PORT}，当前配置: ${settings.activeProfileName}`));
+// ============ 启动 ============
+async function start() {
+  await db.init();
+  settings = await loadSettings();
+  pushHistory = await db.getPushHistory(MAX_HISTORY);
+  checkAndPush();
+  startTimer();
+  app.listen(PORT, '0.0.0.0', () => console.log(`服务启动成功，端口: ${PORT}，当前配置: ${settings.activeProfileName}`));
+}
+start().catch(err => { console.error('❌ 启动失败:', err); process.exit(1); });
