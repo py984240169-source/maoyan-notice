@@ -1,0 +1,12 @@
+{
+  "name": "maoyan-monitor",
+  "version": "1.0.0",
+  "description": "猫眼电影场次监控 + 企业微信推送",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "dependencies": {
+    "express": "^4.19.2"
+  }
+}

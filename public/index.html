@@ -1,0 +1,1028 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>猫眼电影监控</title>
+  <style>
+    /* ========== 基础 ========== */
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Microsoft YaHei', Roboto, sans-serif;
+      background: #f4f5f7;
+      min-height: 100vh; color: #222;
+    }
+    /* 桌面端容器 */
+    .app {
+      max-width: 960px; margin: 0 auto; padding: 24px 20px 100px;
+    }
+    h1.page-title {
+      font-size: 22px; font-weight: 700; color: #1a1a1a;
+      margin-bottom: 16px;
+      background: linear-gradient(135deg, #ff6600, #ff9a56);
+      -webkit-background-clip: text; -webkit-text-fill-color: transparent;
+    }
+
+    /* ========== Tab ========== */
+    .tab-bar {
+      display: flex; gap: 4px;
+      background: #fff; border-radius: 12px; padding: 4px;
+      box-shadow: 0 1px 4px rgba(0,0,0,0.04);
+      margin-bottom: 20px;
+      position: sticky; top: 12px; z-index: 50;
+    }
+    .tab-item {
+      flex: 1; text-align: center; padding: 10px 12px;
+      border-radius: 10px; cursor: pointer; font-size: 14px;
+      color: #666; font-weight: 500; transition: all 0.15s;
+    }
+    .tab-item.active {
+      background: linear-gradient(135deg, #ff9a56, #ff6600);
+      color: white; box-shadow: 0 3px 10px rgba(255,102,0,0.3);
+    }
+
+    /* ========== 通用卡片 ========== */
+    .card {
+      background: white; border-radius: 14px; padding: 18px;
+      margin-bottom: 14px; box-shadow: 0 1px 4px rgba(0,0,0,0.04);
+    }
+    .card-title {
+      font-size: 16px; font-weight: 600; color: #222;
+      margin-bottom: 14px; display: flex; justify-content: space-between; align-items: center;
+    }
+    .muted { color: #999; font-size: 13px; }
+
+    /* ========== 影院排片页 ========== */
+    .cinema-banner {
+      background: linear-gradient(135deg, #ff9a56 0%, #ff6600 100%);
+      color: white; padding: 22px; border-radius: 14px; margin-bottom: 16px;
+    }
+    .cinema-banner .cinema-name { font-size: 19px; font-weight: 600; margin-bottom: 14px; }
+    .stat-grid {
+      display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px;
+    }
+    .stat-cell {
+      background: rgba(255,255,255,0.2); border-radius: 8px;
+      padding: 10px 4px; text-align: center;
+    }
+    .stat-num { font-size: 22px; font-weight: 600; }
+    .stat-label { font-size: 12px; opacity: 0.85; margin-top: 2px; }
+
+    .toolbar {
+      display: flex; gap: 10px; margin-bottom: 14px; flex-wrap: wrap;
+    }
+    .tool-btn {
+      background: white; border: 1px solid #ffe0cc; color: #ff6600;
+      padding: 9px 16px; border-radius: 8px; cursor: pointer; font-size: 13px;
+    }
+    .tool-btn:hover { background: #fff3eb; }
+    .tool-btn.primary {
+      background: linear-gradient(135deg, #ff9a56, #ff6600);
+      border: none; color: white;
+    }
+    .tool-btn.primary:hover { transform: translateY(-1px); box-shadow: 0 4px 12px rgba(255,102,0,0.3); }
+
+    .movie-list {
+      display: grid; gap: 12px;
+      /* 桌面端 2 列 */
+      grid-template-columns: repeat(2, 1fr);
+    }
+    .movie-card {
+      background: white; border-radius: 12px; overflow: hidden;
+      box-shadow: 0 1px 4px rgba(0,0,0,0.04);
+    }
+    .movie-head {
+      display: flex; padding: 14px; cursor: pointer;
+    }
+    .movie-head:hover { background: #fafafa; }
+    .movie-poster {
+      width: 68px; height: 90px; border-radius: 8px; background: #eee;
+      flex-shrink: 0; overflow: hidden; display: flex; align-items: center; justify-content: center;
+      font-size: 24px;
+    }
+    .movie-poster img { width: 100%; height: 100%; object-fit: cover; }
+    .movie-info { flex: 1; margin-left: 12px; min-width: 0; }
+    .movie-name { font-size: 15px; font-weight: 600; margin-bottom: 3px; color: #222; }
+    .movie-score { color: #ff6600; font-weight: 600; font-size: 14px; }
+    .movie-meta { font-size: 12px; color: #666; margin-top: 3px; }
+    .movie-times { margin-top: 6px; display: flex; flex-wrap: wrap; gap: 4px; }
+    .movie-time-chip {
+      background: #fff3eb; color: #ff6600; font-size: 11px; padding: 2px 7px;
+      border-radius: 3px;
+    }
+    .movie-time-chip.more { background: #f0f0f0; color: #888; }
+    .movie-expand-hint { font-size: 11px; color: #bbb; text-align: right; margin-top: auto; }
+
+    /* ========== 电影详情展开 ========== */
+    .movie-detail {
+      border-top: 1px solid #f0f0f0; padding: 2px 0 14px;
+      background: #fafbfc; display: none;
+    }
+    .movie-detail.show { display: block; }
+    /* 日期 tab 栏 */
+    .date-tabs {
+      display: flex; gap: 8px; padding: 12px 14px 8px;
+      overflow-x: auto;
+    }
+    .date-tab {
+      padding: 6px 12px; border-radius: 16px; background: white;
+      font-size: 13px; color: #666; cursor: pointer; white-space: nowrap;
+      border: 1px solid #eee; transition: all 0.12s;
+    }
+    .date-tab:hover { border-color: #ff6600; color: #ff6600; }
+    .date-tab.active {
+      background: linear-gradient(135deg, #ff9a56, #ff6600);
+      color: white; border-color: transparent;
+    }
+    .date-tab .weekday { font-size: 11px; opacity: 0.7; margin-left: 3px; }
+    .detail-date { font-size: 13px; font-weight: 600; color: #555; padding: 0 14px 8px; }
+    .show-grid {
+      display: grid; gap: 8px; padding: 0 14px;
+      grid-template-columns: repeat(4, 1fr);
+    }
+    .show-chip {
+      background: white; border-radius: 8px; padding: 10px 4px; text-align: center;
+      font-size: 12px; cursor: pointer;
+      border: 2px solid transparent; transition: all 0.12s;
+      box-shadow: 0 1px 2px rgba(0,0,0,0.04);
+      position: relative;
+    }
+    .show-chip:hover { transform: translateY(-1px); box-shadow: 0 3px 10px rgba(0,0,0,0.1); }
+    .show-chip .time { font-size: 16px; font-weight: 600; }
+    .show-chip .hall { color: #999; font-size: 11px; margin-top: 2px; }
+    .show-chip .price { color: #ff6600; font-weight: 600; font-size: 13px; margin-top: 2px; }
+    .show-chip .sold { color: #bbb; font-size: 12px; margin-top: 2px; }
+    .show-chip.avail { border-color: #10b981; }
+    .show-chip.soldout { opacity: 0.55; }
+    .show-chip.selected { border-color: #ff6600 !important; background: #fff3eb; }
+    .show-chip.monitored::after {
+      content: '✓'; position: absolute; top: 3px; right: 3px;
+      width: 14px; height: 14px; background: #10b981; color: white;
+      border-radius: 50%; font-size: 10px; display: flex; align-items: center; justify-content: center;
+    }
+
+    /* 电影卡片头部选中时的"加入提醒"浮条 */
+    .movie-actions {
+      display: none; align-items: center; gap: 6px; flex-wrap: wrap;
+      padding: 8px 14px; background: #fff8f2;
+      border-top: 1px solid #ffe0cc;
+    }
+    .movie-actions.show { display: flex; }
+    .movie-actions .ma-info {
+      flex: 1 0 100%; font-size: 12px; color: #ff6600; margin-bottom: 4px;
+    }
+    .ma-btn {
+      padding: 6px 12px; border-radius: 14px; border: none;
+      font-size: 12px; cursor: pointer; font-weight: 500;
+    }
+    .ma-ticket { background: #10b981; color: white; }
+    .ma-ticket:disabled { background: #d1d5db; color: #9ca3af; cursor: not-allowed; }
+    .ma-schedule { background: #2563eb; color: white; }
+    .ma-clear { background: #f0f0f0; color: #666; }
+
+    /* 排片提醒自定义输入模态框 */
+    .modal-mask {
+      position: fixed; inset: 0; background: rgba(0,0,0,0.5);
+      display: none; align-items: center; justify-content: center; z-index: 200;
+      padding: 20px;
+    }
+    .modal-mask.show { display: flex; }
+    .modal {
+      background: white; border-radius: 14px; padding: 22px;
+      max-width: 380px; width: 100%;
+      box-shadow: 0 10px 40px rgba(0,0,0,0.25);
+    }
+    .modal h3 { font-size: 17px; margin-bottom: 6px; color: #222; }
+    .modal p.desc { color: #666; font-size: 13px; margin-bottom: 16px; }
+    .modal .nm { font-weight: 600; font-size: 15px; margin-bottom: 12px; color: #222; }
+    .modal .form-row {
+      display: grid; grid-template-columns: 80px 1fr; gap: 10px;
+      align-items: center; padding: 6px 0; font-size: 14px;
+    }
+    .modal input {
+      padding: 8px 12px; border: 1px solid #e0e0e0; border-radius: 8px;
+      font-size: 14px; width: 100%;
+    }
+    /* 设置页多 profile 行 */
+    .profile-row {
+      display: flex; gap: 8px; flex-wrap: wrap; align-items: center;
+    }
+    .profile-select-wrap { flex: 1; min-width: 180px; }
+    .profile-select {
+      width: 100%; padding: 9px 12px; border: 1px solid #e0e0e0;
+      border-radius: 8px; font-size: 14px; background: white;
+    }
+    .profile-select:focus { outline: none; border-color: #ff6600; }
+    .modal-footer {
+      display: flex; gap: 10px; margin-top: 16px; justify-content: flex-end;
+    }
+    .modal-footer button { padding: 9px 18px; border-radius: 20px; border: none; font-size: 14px; cursor: pointer; }
+    .btn-cancel { background: #f0f0f0; color: #666; }
+    .btn-confirm { background: #2563eb; color: white; }
+
+    /* ========== 底部选中条 ========== */
+    .floating-bar {
+      position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%);
+      background: linear-gradient(135deg, #ff9a56, #ff6600); color: white;
+      padding: 12px 18px; border-radius: 30px;
+      display: none; align-items: center; gap: 14px;
+      box-shadow: 0 6px 20px rgba(255,102,0,0.4); z-index: 90;
+      max-width: calc(100% - 32px);
+    }
+    .floating-bar.show { display: flex; }
+    .floating-bar .fb-count { font-size: 14px; }
+    .floating-bar .fb-actions { display: flex; gap: 6px; }
+    .fb-btn {
+      background: white; color: #ff6600; border: none; padding: 8px 16px;
+      border-radius: 16px; font-size: 13px; font-weight: 600; cursor: pointer;
+    }
+    .fb-btn:active { transform: scale(0.96); }
+
+    /* ========== 监控 / 设置 Tab ========== */
+    .status-grid {
+      display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px;
+    }
+    .status-item { background: #f8f9ff; border-radius: 10px; padding: 12px; text-align: center; }
+    .status-item .label { color: #888; font-size: 12px; }
+    .status-item .value { font-size: 22px; font-weight: 600; margin-top: 4px; color: #222; }
+    .value.ok { color: #10b981; }
+    .value.error { color: #ef4444; }
+
+    .monitor-item {
+      background: #fafbfc; border-radius: 10px; padding: 12px; margin-bottom: 10px;
+      display: flex; align-items: flex-start; justify-content: space-between; gap: 10px;
+    }
+    .monitor-item .mi-left { flex: 1; min-width: 0; }
+    .monitor-item .mi-title { font-weight: 600; font-size: 14px; margin-bottom: 4px; }
+    .monitor-item .mi-sub { font-size: 12px; color: #666; }
+    .monitor-item .mode-tag {
+      display: inline-block; padding: 1px 8px; border-radius: 10px; font-size: 11px; margin-right: 6px;
+    }
+    .monitor-item .mode-ticket { background: #d1fae5; color: #059669; }
+    .monitor-item .mode-schedule { background: #dbeafe; color: #2563eb; }
+    .monitor-item .status-badge { display: inline-block; padding: 2px 8px; border-radius: 10px; font-size: 11px; font-weight: 600; margin-left: 4px; }
+    .monitor-item .s-avail { background: #d1fae5; color: #059669; }
+    .monitor-item .s-found { background: #dbeafe; color: #2563eb; }
+    .monitor-item .s-soldout { background: #fee2e2; color: #dc2626; }
+    .monitor-item .s-wait { background: #fef3c7; color: #d97706; }
+    .monitor-item button.danger-link {
+      background: none; border: none; color: #dc2626; font-size: 12px; cursor: pointer; padding: 4px 8px;
+    }
+
+    .history-item {
+      background: #fafbfc; border-radius: 10px; padding: 10px; margin-bottom: 8px; font-size: 13px;
+    }
+    .history-item .h-time { color: #999; font-size: 11px; }
+    .history-item .h-title { font-weight: 600; margin-top: 2px; }
+    .history-item .h-sub { color: #666; margin-top: 2px; font-size: 12px; }
+
+    /* 设置 Tab 表单 */
+    .form-row {
+      display: grid; grid-template-columns: 140px 1fr; gap: 12px;
+      align-items: center; padding: 8px 0; font-size: 14px;
+    }
+    .form-row label { color: #555; }
+    input[type="text"], input[type="number"], input[type="url"] {
+      width: 100%; padding: 8px 12px; border: 1px solid #e0e0e0;
+      border-radius: 8px; font-size: 14px; background: white;
+    }
+    input:focus { outline: none; border-color: #ff6600; }
+    .btn-group { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 16px; }
+    button.action {
+      background: linear-gradient(135deg, #ff9a56, #ff6600);
+      color: white; border: none; padding: 10px 22px; border-radius: 20px;
+      font-size: 14px; cursor: pointer; font-weight: 500;
+    }
+    button.secondary {
+      background: white; color: #ff6600; border: 1px solid #ff6600;
+      padding: 9px 21px; border-radius: 20px; font-size: 13px; cursor: pointer;
+    }
+    button.ghost {
+      background: white; color: #666; border: 1px solid #ddd;
+      padding: 9px 21px; border-radius: 20px; font-size: 13px; cursor: pointer;
+    }
+    .error-box {
+      background: #fef2f2; border: 1px solid #fecaca; border-radius: 10px;
+      padding: 12px; color: #dc2626; font-size: 13px; margin-top: 10px;
+    }
+
+    /* Toast */
+    .toast {
+      position: fixed; top: 40%; left: 50%; transform: translateX(-50%);
+      background: rgba(0,0,0,0.8); color: white; padding: 12px 26px;
+      border-radius: 10px; z-index: 9999; opacity: 0;
+      transition: opacity 0.2s; pointer-events: none; font-size: 14px;
+    }
+    .toast.show { opacity: 1; }
+    .toast.success { background: #10b981; }
+    .toast.error { background: #ef4444; }
+
+    .loading {
+      width: 32px; height: 32px; border: 3px solid #eee; border-top-color: #ff6600;
+      border-radius: 50%; animation: spin 0.8s linear infinite; margin: 40px auto;
+    }
+    @keyframes spin { to { transform: rotate(360deg); } }
+
+    /* ========== 移动端 (< 600px) ========== */
+    @media (max-width: 600px) {
+      .app { max-width: 100%; padding: 12px 12px 90px; }
+      h1.page-title { font-size: 20px; margin-bottom: 12px; }
+      .card { padding: 14px; border-radius: 12px; margin-bottom: 10px; }
+      .cinema-banner { padding: 18px 16px; border-radius: 12px; margin: -12px -12px 12px; }
+      .cinema-banner .cinema-name { font-size: 17px; }
+      .movie-list { grid-template-columns: 1fr; }
+      .show-grid { grid-template-columns: repeat(3, 1fr); }
+      .stat-grid { grid-template-columns: repeat(4, 1fr); }
+      .status-grid { grid-template-columns: repeat(2, 1fr); }
+      .status-item .value { font-size: 20px; }
+      .form-row { grid-template-columns: 100px 1fr; }
+    }
+  </style>
+</head>
+<body>
+  <div class="app">
+    <h1 class="page-title">🎬 猫眼电影场次监控</h1>
+
+    <!-- Tab 栏 -->
+    <div class="tab-bar">
+      <div class="tab-item active" onclick="switchTab('movies', this)">🎬 影院排片</div>
+      <div class="tab-item" onclick="switchTab('monitor', this)">📊 监控</div>
+      <div class="tab-item" onclick="switchTab('settings', this)">⚙️ 设置</div>
+    </div>
+
+    <!-- ============ 影院排片 ============ -->
+    <div class="screen" id="screen-movies">
+      <div class="cinema-banner">
+        <div class="cinema-name" id="cinemaName">加载中...</div>
+        <div class="muted" style="margin-bottom:12px;color:rgba(255,255,255,0.85);font-size:12px;" id="activeProfileTag"></div>
+        <div class="stat-grid">
+          <div class="stat-cell"><div class="stat-num" id="stShowing">0</div><div class="stat-label">在映影片</div></div>
+          <div class="stat-cell"><div class="stat-num" id="stMonitoring">0</div><div class="stat-label">监控中</div></div>
+          <div class="stat-cell"><div class="stat-num" id="stCheckToday">0</div><div class="stat-label">检查次数</div></div>
+          <div class="stat-cell"><div class="stat-num" id="stPushed">0</div><div class="stat-label">已推送</div></div>
+        </div>
+      </div>
+
+      <div class="toolbar">
+        <button class="tool-btn" onclick="refreshMovies()">🔄 刷新排片</button>
+        <button class="tool-btn primary" onclick="expandAll()">📋 全部展开/收起</button>
+      </div>
+
+      <div id="movieListWrap"><div class="loading"></div></div>
+    </div>
+
+    <!-- ============ 监控 ============ -->
+    <div class="screen" id="screen-monitor" style="display:none;">
+      <div class="card">
+        <div class="status-grid">
+          <div class="status-item"><div class="label">检查次数</div><div class="value" id="mCheck">-</div></div>
+          <div class="status-item"><div class="label">推送次数</div><div class="value" id="mPush">-</div></div>
+          <div class="status-item"><div class="label">监控场次</div><div class="value" id="mCount">-</div></div>
+          <div class="status-item"><div class="label">上次检查</div><div class="value" id="mLast" style="font-size:13px;">-</div></div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-title">🎟️ 监控场次列表
+          <button class="secondary" style="padding:6px 14px;font-size:12px;" onclick="manualCheck()">立即检查</button>
+        </div>
+        <div id="mMovieList"><div class="muted" style="text-align:center;padding:20px;">加载中...</div></div>
+      </div>
+
+      <div class="card" id="mErrorCard" style="display:none;">
+        <div class="card-title">⚠️ 错误</div>
+        <div class="error-box" id="mErrorMsg"></div>
+      </div>
+
+      <div class="card">
+        <div class="card-title">📤 推送历史</div>
+        <div id="mHistory"><div class="muted" style="text-align:center;padding:20px;">暂无推送记录</div></div>
+      </div>
+      <div class="muted" style="text-align:center;margin-top:10px;" id="mRefreshTime"></div>
+    </div>
+
+    <!-- ============ 设置 ============ -->
+    <div class="screen" id="screen-settings" style="display:none;">
+      <div class="card">
+        <div class="card-title">🏷️ 多影院配置 (Profiles)</div>
+        <div class="profile-row">
+          <div class="profile-select-wrap">
+            <select id="profileSelect" class="profile-select" onchange="switchActiveProfile(this.value)"></select>
+          </div>
+          <button class="secondary" onclick="createProfile()">＋ 新建</button>
+          <button class="secondary" onclick="renameProfile()">✏️ 重命名</button>
+          <button class="ghost" onclick="deleteProfile()">🗑️ 删除</button>
+          <button class="action" onclick="activateProfile()">▶ 立即应用</button>
+        </div>
+        <div class="muted" style="margin-top:10px;">当前激活的配置会被定时任务和排片浏览使用。每个配置可以是不同影院 / 不同 ci / 不同 mtgsig。</div>
+      </div>
+
+      <div class="card">
+        <div class="card-title">🔌 请求接口参数 <span class="muted" id="profileOfForm"></span></div>
+        <div class="form-row"><label>cinemaId</label><input type="text" id="s-cinemaId"></div>
+        <div class="form-row"><label>ci</label><input type="text" id="s-ci"></div>
+        <div class="form-row"><label>channelId</label><input type="text" id="s-channelId"></div>
+        <div class="form-row"><label>yodaReady</label><input type="text" id="s-yodaReady"></div>
+        <div class="form-row"><label>csecplatform</label><input type="text" id="s-csecplatform"></div>
+        <div class="form-row"><label>csecversion</label><input type="text" id="s-csecversion"></div>
+        <div class="form-row"><label>mtgsig</label><input type="text" id="s-mtgsig"></div>
+      </div>
+
+      <div class="card">
+        <div class="card-title">⏱️ 监控与推送（所有配置共用）</div>
+        <div class="form-row"><label>检查间隔(秒)</label><input type="number" id="s-checkInterval" min="10"></div>
+        <div class="form-row"><label>最大推送次数</label><input type="number" id="s-maxPushCount" min="1"></div>
+        <div class="form-row"><label>Webhook URL</label><input type="url" id="s-webhookUrl"></div>
+      </div>
+
+      <div class="card">
+        <div class="card-title">💾 保存设置</div>
+        <div class="btn-group">
+          <button class="action" onclick="saveSettings()">✅ 保存当前配置</button>
+          <button class="secondary" onclick="loadSettingsForm()">🔄 重新加载</button>
+          <button class="ghost" onclick="resetCounter()">🔁 重置推送计数</button>
+          <button class="ghost" onclick="resetAll()">↩️ 恢复默认</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- 底部浮动选中条 -->
+    <div class="floating-bar" id="floatingBar">
+      <div class="fb-count">已选 <span id="fbCount">0</span> 个场次</div>
+      <div class="fb-actions">
+        <button class="fb-btn" onclick="confirmAdd()">加入监控</button>
+        <button class="fb-btn" onclick="clearSelection()" style="background:#ddd;color:#666;">清空</button>
+      </div>
+    </div>
+
+    <!-- 模态框：排片提醒（用户自己填时间） -->
+    <div class="modal-mask" id="modalMask" onclick="closeModal(event)">
+      <div class="modal" onclick="event.stopPropagation()">
+        <h3>📅 排片提醒</h3>
+        <p class="desc">影片还没排片也能盯，一旦猫眼返回你填的日期+时间的场次就立即推送</p>
+        <div class="nm" id="modalMovieName">🎬 饥饿游戏：收获日出</div>
+        <div class="form-row"><label>日期(dt)</label><input type="date" id="m-dt"></div>
+        <div class="form-row"><label>时间(tm)</label><input type="time" id="m-tm" placeholder="如 14:00"></div>
+        <div class="modal-footer">
+          <button class="btn-cancel" onclick="closeModal()">取消</button>
+          <button class="btn-confirm" onclick="confirmScheduleAdd()">确认加入</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="toast" id="toast"></div>
+  </div>
+
+  <script>
+    // ============ 通用工具 ============
+    function showToast(msg, type) {
+      const t = document.getElementById('toast');
+      t.textContent = msg;
+      t.className = 'toast show' + (type ? ' ' + type : '');
+      clearTimeout(t._timer);
+      t._timer = setTimeout(() => t.classList.remove('show'), 2200);
+    }
+    function fmtTime(iso) {
+      if (!iso) return '-';
+      return new Date(iso).toLocaleString('zh-CN', { month:'2-digit', day:'2-digit', hour:'2-digit', minute:'2-digit' });
+    }
+    function switchTab(name, el) {
+      document.querySelectorAll('.tab-item').forEach(t => t.classList.remove('active'));
+      if (el) el.classList.add('active');
+      ['movies', 'monitor', 'settings'].forEach(n => {
+        document.getElementById('screen-' + n).style.display = n === name ? '' : 'none';
+      });
+      if (name === 'movies') loadMovies();
+      if (name === 'monitor') updateMonitor();
+      if (name === 'settings') loadSettingsForm();
+    }
+
+    // ============ 影院排片页 ============
+    let browseData = null;
+    let monitoringKeySet = new Set();
+    // 每部电影的"当前选中日期 tab"，默认取第一个 showDate
+    const movieActiveDate = {};   // idx -> '2026-12-04'
+    // 每部电影的"当前选中的时间点"
+    const movieSelectedShow = {}; // idx -> { nm, dt, tm, id }
+
+    // 把日期格式化成 weekday 简写
+    function dtLabel(dt) {
+      if (!dt) return '';
+      try {
+        const d = new Date(dt + 'T00:00:00');
+        const weekdays = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'];
+        const mmdd = dt.slice(5); // 12-04
+        return { mmdd, weekday: weekdays[d.getDay()] };
+      } catch { return { mmdd: dt, weekday: '' }; }
+    }
+
+    async function loadMovies(force) {
+      try {
+        const [mRes, sRes] = await Promise.all([
+          fetch('/api/movies' + (force ? '?t=' + Date.now() : '')),
+          fetch('/api/status')
+        ]);
+        const data = await mRes.json();
+        const st = await sRes.json();
+        if (!data.ok) throw new Error(data.error || '接口错误');
+
+        browseData = data;
+        const cfg = (st.movies || []).filter(m => m && m.nm);
+        monitoringKeySet = new Set(cfg.map(m => m.nm + '|' + m.dt + '|' + m.tm));
+
+        const cinema = data.cinema || {};
+        document.getElementById('cinemaName').textContent = (cinema.nm || '未命名影院') + ' (ID: ' + (cinema.id || '-') + ')';
+        document.getElementById('activeProfileTag').textContent = '🔧 当前配置: ' + (data.activeProfileName || st.activeProfileName || '-');
+        const movies = Array.isArray(data.movies) ? data.movies : [];
+        document.getElementById('stShowing').textContent = movies.length;
+        document.getElementById('stMonitoring').textContent = cfg.length;
+        document.getElementById('stCheckToday').textContent = st.checkCount || 0;
+        document.getElementById('stPushed').textContent = st.pushCount || 0;
+
+        // 初始化每部电影的 active date（只在没有记录时设默认）
+        movies.forEach((m, idx) => {
+          if (!movieActiveDate[idx] && Array.isArray(m.showDates) && m.showDates.length) {
+            movieActiveDate[idx] = m.showDates[0];
+          }
+        });
+
+        renderMovies();
+      } catch (err) {
+        document.getElementById('movieListWrap').innerHTML =
+          '<div style="text-align:center;padding:30px;color:#999;">加载失败：' + err.message + '</div>';
+      }
+    }
+    async function refreshMovies() {
+      document.getElementById('movieListWrap').innerHTML = '<div class="loading"></div>';
+      await loadMovies(true);
+    }
+
+    function renderMovies() {
+      const wrap = document.getElementById('movieListWrap');
+      const movies = browseData?.movies;
+      if (!Array.isArray(movies) || !movies.length) {
+        wrap.innerHTML = '<div style="text-align:center;padding:40px;color:#999;">暂无排片数据<br><small>如影院没排片，可去「设置」检查 cinemaId / mtgsig</small></div>';
+        return;
+      }
+
+      let html = '<div class="movie-list">';
+      movies.forEach((m, idx) => {
+        if (!m) return;
+        const nm = m.nm || '(未知影片)';
+        const scoreHtml = m.score ? '<span class="movie-score">★ ' + m.score + '</span>' : '<span style="color:#ccc;">暂无评分</span>';
+        const meta = [m.length ? m.length + '分钟' : '', m.movieType, m.director ? '导演:' + m.director : ''].filter(Boolean).join(' | ');
+        
+        const times = (m.allTimes || []).slice(0, 6);
+        const more = (m.allTimes?.length || 0) - 6;
+        let chipsHtml = times.map(t => '<span class="movie-time-chip">' + t + '</span>').join('');
+        if (more > 0) chipsHtml += '<span class="movie-time-chip more">+' + more + '</span>';
+
+        const showDates = Array.isArray(m.showDates) ? m.showDates : [];
+        const activeDt = movieActiveDate[idx] || showDates[0] || '';
+        const curSelected = movieSelectedShow[idx]; // 当前选中的时间
+
+        // 电影卡片展开后浮出的操作条：余票提醒(需先选场次) / 排片提醒(自定义填时间)
+        const ticketDisabled = curSelected ? '' : ' disabled';
+        const actionsInfo = curSelected
+          ? '已选场次: ' + curSelected.dt + ' ' + curSelected.tm
+          : '👉 点下方场次选余票 · 📅 排片提醒直接填时间';
+        const actionsHtml =
+          '<div class="movie-actions show">' +
+            '<div class="ma-info">' + actionsInfo + '</div>' +
+            '<button class="ma-btn ma-ticket"' + ticketDisabled + '" onclick="addToMonitor(' + idx + ',\'ticket\')">🎟️ 余票提醒</button>' +
+            '<button class="ma-btn ma-schedule" onclick="openScheduleModal(' + idx + ')">📅 排片提醒</button>' +
+            '<button class="ma-btn ma-clear" onclick="clearMovieSelection(' + idx + ')">✕</button>' +
+          '</div>';
+
+        // 日期 tab 栏
+        let tabsHtml = '<div class="date-tabs">';
+        showDates.forEach(dt => {
+          const lbl = dtLabel(dt);
+          const activeClass = dt === activeDt ? ' active' : '';
+          tabsHtml += '<div class="date-tab' + activeClass + '" onclick="setActiveDate(' + idx + ',\'' + dt + '\')">' +
+            lbl.mmdd + '<span class="weekday">' + lbl.weekday + '</span></div>';
+        });
+        tabsHtml += '</div>';
+
+        // 当前选中日期下的场次网格
+        const activeShows = activeDt && m.showsByDate ? (m.showsByDate[activeDt] || []) : [];
+        let showGridHtml = '<div class="detail-date">' + activeDt + ' · 共' + activeShows.length + '场</div><div class="show-grid">';
+        activeShows.forEach(s => {
+          if (!s) return;
+          const key = nm + '|' + activeDt + '|' + (s.tm || '');
+          const isMonitored = monitoringKeySet.has(key);
+          const isSelected = curSelected && curSelected.dt === activeDt && curSelected.tm === s.tm;
+          const tClass = s.ticketStatus === 0 ? 'avail' : 'soldout';
+          const selClass = isSelected ? ' selected' : '';
+          const monClass = isMonitored ? ' monitored' : '';
+          const stat = s.ticketStatus === 0 ? (s.price ? '¥' + s.price : '可购票') : '已售罄';
+          showGridHtml += '<div class="show-chip ' + tClass + selClass + monClass + '" ' +
+            'data-nm="' + nm + '" data-id="' + (s.id || '') + '" data-dt="' + activeDt + '" data-tm="' + (s.tm || '') + '" ' +
+            'onclick="selectShow(' + idx + ', this)">' +
+            '<div class="time">' + (s.tm || '-') + '</div>' +
+            '<div class="hall">' + (s.hallName || '') + '</div>' +
+            (s.ticketStatus === 0 ? '<div class="price">' + stat + '</div>' : '<div class="sold">' + stat + '</div>') +
+            '</div>';
+        });
+        showGridHtml += '</div>';
+
+        const detailHtml = '<div class="movie-detail" id="detail-' + idx + '">' + actionsHtml + tabsHtml + showGridHtml + '</div>';
+
+        html += '<div class="movie-card" id="card-' + idx + '">' +
+          '<div class="movie-head" onclick="toggleMovie(' + idx + ')">' +
+          '<div class="movie-poster">' +
+            (m.cover ? '<img src="' + m.cover + '" onerror="this.parentElement.innerHTML=\'🖼️\';this.remove()">' : '🖼️') +
+          '</div>' +
+          '<div class="movie-info">' +
+            '<div class="movie-name">' + nm + '</div>' +
+            scoreHtml +
+            '<div class="movie-meta">' + (meta || '') + '</div>' +
+            '<div class="movie-times">' + chipsHtml + '</div>' +
+            '<div class="movie-expand-hint">点击选择场次 ▾</div>' +
+          '</div></div>' + detailHtml + '</div>';
+      });
+      html += '</div>';
+      wrap.innerHTML = html;
+    }
+
+    function toggleMovie(idx) {
+      const el = document.getElementById('detail-' + idx);
+      if (el) el.classList.toggle('show');
+    }
+    function expandAll() {
+      const details = document.querySelectorAll('.movie-detail');
+      const anyHidden = Array.from(details).some(d => !d.classList.contains('show'));
+      details.forEach(d => d.classList.toggle('show', anyHidden));
+    }
+
+    // 切换某电影的日期 tab
+    function setActiveDate(idx, dt) {
+      movieActiveDate[idx] = dt;
+      renderMovies();
+      // 保留展开状态
+      const el = document.getElementById('detail-' + idx);
+      if (el) el.classList.add('show');
+    }
+
+    // 选中某电影的一个场次（点场次 chip）
+    function selectShow(idx, chipEl) {
+      const nm = chipEl.dataset.nm;
+      const dt = chipEl.dataset.dt;
+      const tm = chipEl.dataset.tm;
+      const id = chipEl.dataset.id;
+      movieSelectedShow[idx] = { nm, dt, tm, id };
+      renderMovies();
+      const el = document.getElementById('detail-' + idx);
+      if (el) el.classList.add('show');
+    }
+
+    // 清掉某电影的选中
+    function clearMovieSelection(idx) {
+      delete movieSelectedShow[idx];
+      renderMovies();
+      const el = document.getElementById('detail-' + idx);
+      if (el) el.classList.add('show');
+    }
+
+    // 加入监控（ticket 模式需先选中场次，schedule 模式走 openScheduleModal 弹框）
+    async function addToMonitor(idx, mode) {
+      const sel = movieSelectedShow[idx];
+      if (mode === 'ticket') {
+        if (!sel) { showToast('请先点下方场次选一个时间', 'error'); return; }
+        const key = sel.nm + '|' + sel.dt + '|' + sel.tm;
+        if (monitoringKeySet.has(key)) { showToast('该场次已在监控中'); return; }
+        const ok = await doAddItem({ ...sel, mode });
+        if (ok) delete movieSelectedShow[idx];
+        renderMovies();
+        return;
+      }
+      // schedule 应该走 openScheduleModal，但为了健壮性也兜底
+      openScheduleModal(idx);
+    }
+
+    let pendingMovieIdx = null;
+    let pendingMovieNm = '';
+
+    function openScheduleModal(idx) {
+      const m = browseData?.movies?.[idx];
+      if (!m) return;
+      pendingMovieIdx = idx;
+      pendingMovieNm = m.nm || '(未知影片)';
+      document.getElementById('modalMovieName').textContent = '🎬 ' + pendingMovieNm;
+      // 默认日期取今天或第一个 showDate；时间空着让用户填
+      const today = new Date().toISOString().slice(0, 10);
+      document.getElementById('m-dt').value = today;
+      document.getElementById('m-tm').value = '';
+      document.getElementById('modalMask').classList.add('show');
+    }
+
+    function closeModal(e) {
+      if (e && e.target !== e.currentTarget) return;
+      document.getElementById('modalMask').classList.remove('show');
+      pendingMovieIdx = null;
+    }
+
+    async function confirmScheduleAdd() {
+      const dt = document.getElementById('m-dt').value.trim();
+      const tm = document.getElementById('m-tm').value.trim();
+      if (!pendingMovieIdx) { closeModal(); return; }
+      if (!dt) { showToast('请填日期', 'error'); return; }
+      if (!tm) { showToast('请填时间', 'error'); return; }
+
+      const item = { nm: pendingMovieNm, dt, tm, mode: 'schedule' };
+      const ok = await doAddItem(item);
+      if (ok) {
+        closeModal();
+        // 如果刚好选的就是这个电影，清掉选中
+        delete movieSelectedShow[pendingMovieIdx];
+        renderMovies();
+      }
+    }
+
+    // 真正调后端的公共函数
+    async function doAddItem(item) {
+      try {
+        const res = await fetch('/api/movies/add', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ items: [item] })
+        });
+        const data = await res.json();
+        if (data.added > 0) {
+          showToast('✅ 已加入' + (item.mode === 'ticket' ? '余票' : '排片') + '监控');
+          const stRes = await fetch('/api/status').then(r => r.json());
+          monitoringKeySet = new Set((stRes.movies || []).filter(m => m && m.nm).map(m => m.nm + '|' + m.dt + '|' + m.tm));
+          return true;
+        } else {
+          showToast('❌ 未新增（可能已存在）', 'error');
+          return false;
+        }
+      } catch (err) {
+        showToast('❌ ' + err.message, 'error');
+        return false;
+      }
+    }
+
+    // ============ 监控页 ============
+    function ticketBadge(s) {
+      if (s === 0) return '<span class="s-avail">可购票</span>';
+      if (s === 1) return '<span class="s-soldout">已售罄</span>';
+      return '<span>状态未知</span>';
+    }
+    async function updateMonitor() {
+      try {
+        const d = await fetch('/api/status').then(r => r.json());
+        document.getElementById('mCheck').textContent = d.checkCount || 0;
+        document.getElementById('mPush').textContent = d.pushCount || 0;
+        document.getElementById('mCount').textContent = (d.movies || []).length;
+        document.getElementById('mLast').textContent = fmtTime(d.lastCheck);
+        document.getElementById('mRefreshTime').textContent = '更新: ' + new Date().toLocaleString('zh-CN');
+
+        const statuses = d.movieStatuses || [];
+        const targets = d.movies || [];
+        let html = '';
+        if (!targets.length) {
+          html = '<div class="muted" style="text-align:center;padding:20px;">暂无监控目标，去「影院排片」选择场次吧</div>';
+        } else {
+          targets.forEach((t, i) => {
+            const s = statuses[i];
+            const modeTag = t.mode === 'schedule' 
+              ? '<span class="mode-tag mode-schedule">📅 排片</span>'
+              : '<span class="mode-tag mode-ticket">🎟️ 余票</span>';
+            let statusHtml = '';
+            if (s) {
+              if (t.mode === 'schedule') {
+                if (s.found) statusHtml = '<span class="status-badge s-found">✓ 已排片</span>';
+                else statusHtml = '<span class="status-badge s-wait">等待排片...</span>';
+              } else {
+                if (!s.found) statusHtml = '<span class="status-badge s-wait">场次未返回</span>';
+                else if (s.ticketStatus === 0) statusHtml = '<span class="status-badge s-avail">可购票</span>';
+                else if (s.ticketStatus === 1) statusHtml = '<span class="status-badge s-soldout">已售罄</span>';
+                else statusHtml = '<span class="status-badge">状态未知</span>';
+              }
+            }
+            html += '<div class="monitor-item">' +
+              '<div class="mi-left">' +
+                '<div class="mi-title">' + modeTag + (s?.actualNm || t.nm) + statusHtml + '</div>' +
+                '<div class="mi-sub">' + t.dt + ' ' + t.tm + ' | 场次ID:' + (s?.actualId || t.id || '-') +
+                (s ? ' | 已推送:' + s.pushedCount + '/' + (d.settings?.maxPushCount || 3) : '') +
+                '</div></div>' +
+              '<button class="danger-link" onclick="removeMovie(' + i + ')">删除</button></div>';
+          });
+        }
+        document.getElementById('mMovieList').innerHTML = html;
+
+        if (d.error) {
+          document.getElementById('mErrorCard').style.display = 'block';
+          document.getElementById('mErrorMsg').textContent = d.error;
+        } else {
+          document.getElementById('mErrorCard').style.display = 'none';
+        }
+
+        const hist = d.history || [];
+        document.getElementById('mHistory').innerHTML = hist.length
+          ? hist.map(h => {
+              const modeLabel = h.mode === 'schedule' ? '📅 排片上线' : '🎟️ 可购票';
+              return '<div class="history-item">' +
+                '<div class="h-time">' + fmtTime(h.time) + '</div>' +
+                '<div class="h-title">' + modeLabel + ' ' + h.movie + '</div>' +
+                '<div class="h-sub">' + h.dt + ' ' + h.tm + ' | 第' + h.pushNo + '次 | ' + h.reason + '</div>' +
+              '</div>';
+            }).join('')
+          : '<div class="muted" style="text-align:center;padding:20px;">暂无推送记录</div>';
+      } catch {}
+    }
+
+    async function manualCheck() {
+      showToast('⏳ 检查中...');
+      await fetch('/api/check');
+      updateMonitor();
+      showToast('✅ 检查完成');
+    }
+    async function removeMovie(idx) {
+      if (!confirm('删除这条监控？')) return;
+      const res = await fetch('/api/movies/remove', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ index: idx })
+      });
+      const d = await res.json();
+      if (d.ok) { showToast('✅ 已删除'); updateMonitor(); }
+      else showToast('❌ 删除失败', 'error');
+    }
+
+    // ============ 设置页（多 Profile） ============
+    let cachedProfiles = [];           // [{ name, requestParams: {...} }]
+    let cachedActive = '';
+
+    async function loadSettingsForm() {
+      try {
+        const res = await fetch('/api/profiles').then(r => r.json());
+        cachedProfiles = res.profiles || [];
+        cachedActive = res.activeProfileName || cachedProfiles[0]?.name || '';
+        renderProfileSelect();
+        fillFormWithActiveProfile();
+        // 共用设置从 /api/settings 拉
+        const s = await fetch('/api/settings').then(r => r.json());
+        document.getElementById('s-checkInterval').value = s.checkInterval;
+        document.getElementById('s-maxPushCount').value = s.maxPushCount;
+        document.getElementById('s-webhookUrl').value = s.webhookUrl || '';
+      } catch (err) {
+        showToast('加载设置失败', 'error');
+      }
+    }
+
+    function renderProfileSelect() {
+      const sel = document.getElementById('profileSelect');
+      sel.innerHTML = '';
+      cachedProfiles.forEach(pf => {
+        const opt = document.createElement('option');
+        opt.value = pf.name;
+        opt.textContent = pf.name + (pf.name === cachedActive ? ' (激活中)' : '');
+        sel.appendChild(opt);
+      });
+      sel.value = cachedActive;
+    }
+
+    function fillFormWithActiveProfile() {
+      const pf = cachedProfiles.find(p => p.name === cachedActive) || cachedProfiles[0];
+      if (!pf) return;
+      document.getElementById('profileOfForm').textContent = '（当前编辑: ' + pf.name + '）';
+      const p = pf.requestParams || {};
+      document.getElementById('s-cinemaId').value = p.cinemaId || '';
+      document.getElementById('s-ci').value = p.ci || '';
+      document.getElementById('s-channelId').value = p.channelId || '';
+      document.getElementById('s-yodaReady').value = p.yodaReady || '';
+      document.getElementById('s-csecplatform').value = p.csecplatform || '';
+      document.getElementById('s-csecversion').value = p.csecversion || '';
+      document.getElementById('s-mtgsig').value = p.mtgsig || '';
+    }
+
+    // 下拉切换：只换表单显示的数据，还没激活后端
+    function switchActiveProfile(name) {
+      if (!cachedProfiles.find(p => p.name === name)) return;
+      cachedActive = name;
+      renderProfileSelect();
+      fillFormWithActiveProfile();
+    }
+
+    // 真正把 cachedActive 应用为后端的 active profile
+    async function activateProfile() {
+      const res = await fetch('/api/profiles/activate', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name: cachedActive })
+      });
+      const d = await res.json();
+      if (d.ok) {
+        showToast('✅ 已激活: ' + cachedActive);
+        // 重刷排片浏览缓存等下一次请求时生效
+        renderProfileSelect();
+      } else showToast('❌ 激活失败', 'error');
+    }
+
+    // 新建 profile：复制当前表单参数
+    async function createProfile() {
+      const name = prompt('新配置名称（如：万达影城1530）');
+      if (!name) return;
+      if (cachedProfiles.find(p => p.name === name)) { showToast('名称已存在', 'error'); return; }
+      const newPf = {
+        name,
+        requestParams: collectCurrentRequestParams()
+      };
+      cachedProfiles.push(newPf);
+      cachedActive = name;
+      await saveProfiles();
+      showToast('✅ 已创建: ' + name);
+      renderProfileSelect();
+      fillFormWithActiveProfile();
+    }
+
+    async function renameProfile() {
+      if (!cachedActive) return;
+      const pf = cachedProfiles.find(p => p.name === cachedActive);
+      if (!pf) return;
+      const name = prompt('重命名为:', pf.name);
+      if (!name || name === pf.name) return;
+      if (cachedProfiles.find(p => p.name === name)) { showToast('名称已存在', 'error'); return; }
+      pf.name = name;
+      cachedActive = name;
+      await saveProfiles();
+      showToast('✅ 已重命名: ' + name);
+      renderProfileSelect();
+    }
+
+    async function deleteProfile() {
+      if (cachedProfiles.length <= 1) { showToast('至少保留一个配置', 'error'); return; }
+      if (!confirm('确定删除 "' + cachedActive + '" 吗？')) return;
+      const idx = cachedProfiles.findIndex(p => p.name === cachedActive);
+      if (idx >= 0) cachedProfiles.splice(idx, 1);
+      cachedActive = cachedProfiles[0].name;
+      await saveProfiles();
+      showToast('✅ 已删除');
+      renderProfileSelect();
+      fillFormWithActiveProfile();
+    }
+
+    function collectCurrentRequestParams() {
+      return {
+        cinemaId: document.getElementById('s-cinemaId').value.trim(),
+        ci: document.getElementById('s-ci').value.trim(),
+        channelId: document.getElementById('s-channelId').value.trim(),
+        yodaReady: document.getElementById('s-yodaReady').value.trim(),
+        csecplatform: document.getElementById('s-csecplatform').value.trim(),
+        csecversion: document.getElementById('s-csecversion').value.trim(),
+        mtgsig: document.getElementById('s-mtgsig').value.trim()
+      };
+    }
+
+    async function saveProfiles() {
+      // 把表单里的参数合并回 cachedProfiles[cachedActive]
+      const target = cachedProfiles.find(p => p.name === cachedActive);
+      if (target) target.requestParams = collectCurrentRequestParams();
+      const res = await fetch('/api/profiles', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ profiles: cachedProfiles, activeProfileName: cachedActive })
+      });
+      const d = await res.json();
+      if (d.ok) {
+        cachedProfiles = d.profiles;
+        cachedActive = d.activeProfileName;
+      }
+      return d;
+    }
+
+    async function saveSettings() {
+      // 先保存 profiles（当前 active 的 requestParams）
+      const res1 = await saveProfiles();
+      // 再保存共用设置
+      const body = {
+        checkInterval: parseInt(document.getElementById('s-checkInterval').value, 10),
+        maxPushCount: parseInt(document.getElementById('s-maxPushCount').value, 10),
+        webhookUrl: document.getElementById('s-webhookUrl').value.trim()
+      };
+      const res2 = await fetch('/api/settings', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body)
+      });
+      const d2 = await res2.json();
+      if (res1.ok && d2.ok) showToast('✅ 已保存');
+      else showToast('❌ 部分保存失败', 'error');
+    }
+
+    async function resetCounter() {
+      if (!confirm('确定清空推送计数吗？')) return;
+      await fetch('/api/settings/reset-counter', { method: 'POST' });
+      showToast('✅ 已重置');
+    }
+    async function resetAll() {
+      if (!confirm('恢复所有默认设置？监控场次也会清空！')) return;
+      const res = await fetch('/api/settings/reset', { method: 'POST' });
+      const d = await res.json();
+      if (d.ok) { await loadSettingsForm(); showToast('✅ 已恢复默认'); }
+    }
+
+    // 启动
+    loadMovies();
+    updateMonitor();
+    setInterval(updateMonitor, 30000);
+  </script>
+</body>
+</html>
