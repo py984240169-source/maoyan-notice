@@ -80,7 +80,7 @@ const DEFAULT_SETTINGS = {
   activeProfileName: '默认万达1529',
   checkInterval: 120,
   maxPushCount: 3,
-  webhookUrl: 'https://qyapi.weixin.qq.com/cgi-bin/webhook/send?key=29723177-a1ae-4271-8ff6-795ce45e86ec',
+  webhookUrl: '',
   movies: []
 };
 
