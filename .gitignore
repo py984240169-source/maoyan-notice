@@ -1,0 +1,38 @@
+# Dependencies
+node_modules/
+
+# Runtime data
+pids/
+*.log
+logs/
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+
+# Environment variables
+.env
+.env.local
+.env.*.local
+
+# IDE
+.idea/
+.vscode/
+*.swp
+*.swo
+*~
+.DS_Store
+
+# OS
+Thumbs.db
+ehthumbs.db
+Desktop.ini
+
+# Project-specific data (runtime generated)
+maoyan-data/
+*.maoyan-settings.json
+.data/
+
+# Build output
+dist/
+build/
